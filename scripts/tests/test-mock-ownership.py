@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from signal import SIGTERM
 from subprocess import Popen, run
 from tempfile import TemporaryDirectory
 import unittest
@@ -52,7 +53,12 @@ class MockOwnershipTests(unittest.TestCase):
                 result = run(["bash", str(root / "scripts/test")], cwd=root,
                              env=environment, capture_output=True, text=True,
                              timeout=10, check=False)
-                return result, listener.poll() is None, (root / ".tests-ran").exists(), (root / ".mock-started").exists()
+                spawned = (root / ".mock-started").exists()
+                if spawned:
+                    # The shell can exit before the listener finishes handling SIGTERM.
+                    # Observe the owned child before the fixture's own cleanup runs.
+                    self.assertEqual(listener.wait(timeout=5), -SIGTERM)
+                return result, listener.poll() is None, (root / ".tests-ran").exists(), spawned
             finally:
                 if listener.poll() is None:
                     listener.terminate()
